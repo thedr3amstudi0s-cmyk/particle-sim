@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Particle Catch Game</title>
+<title>Particle Tycoon</title>
 <style>
     body {
         margin: 0;
@@ -12,24 +12,28 @@
         font-family: Arial, sans-serif;
         color: white;
     }
+
     #ui {
         position: fixed;
         top: 10px;
         left: 50%;
         transform: translateX(-50%);
-        background: rgba(0,0,0,0.6);
-        padding: 10px 20px;
+        background: rgba(0,0,0,0.7);
+        padding: 12px 18px;
         border-radius: 12px;
         backdrop-filter: blur(10px);
         text-align: center;
+        min-width: 260px;
     }
-    #score {
+
+    #money {
         font-size: 18px;
-        margin-bottom: 5px;
+        margin-bottom: 8px;
     }
+
     button {
-        margin: 5px;
-        padding: 8px 14px;
+        margin: 4px;
+        padding: 8px 12px;
         border: none;
         border-radius: 8px;
         background: #38bdf8;
@@ -37,14 +41,27 @@
         cursor: pointer;
         font-weight: bold;
     }
+
+    button:hover {
+        background: #0ea5e9;
+    }
+
+    #shop {
+        margin-top: 8px;
+    }
 </style>
 </head>
 <body>
+
 <canvas id="canvas"></canvas>
 
 <div id="ui">
-    <div id="score">Score: 0 | Time: 60</div>
-    <button onclick="restartGame()">Restart</button>
+    <div id="money">Money: $0</div>
+    <div id="shop">
+        <button onclick="buyEmitter(1)">Buy Emitter ($10)</button>
+        <button onclick="buyEmitter(5)">Buy 5 Emitters ($45)</button>
+        <button onclick="buyMultiplier()">Upgrade Value ($25)</button>
+    </div>
 </div>
 
 <script>
@@ -54,68 +71,56 @@ const ctx = canvas.getContext("2d");
 canvas.width = window.innerWidth;
 canvas.height = window.innerHeight;
 
-let particles = [];
-let score = 0;
-let timeLeft = 60;
-let gameRunning = true;
-
-let mouse = { x: 0, y: 0 };
-
 window.addEventListener("resize", () => {
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
 });
 
-window.addEventListener("mousemove", (e) => {
-    mouse.x = e.clientX;
-    mouse.y = e.clientY;
-});
+// GAME STATE
+let money = 0;
+let emitters = [];
+let particleValue = 1;
+
+class Emitter {
+    constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.timer = 0;
+        this.rate = 60; // frames
+    }
+
+    update() {
+        this.timer++;
+        if (this.timer >= this.rate) {
+            this.timer = 0;
+            spawnParticles(this.x, this.y);
+            money += particleValue;
+        }
+    }
+
+    draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, 10, 0, Math.PI * 2);
+        ctx.fillStyle = "#38bdf8";
+        ctx.fill();
+    }
+}
 
 class Particle {
-    constructor() {
-        this.x = Math.random() * canvas.width;
-        this.y = Math.random() * canvas.height;
-        this.vx = (Math.random() - 0.5) * 3;
-        this.vy = (Math.random() - 0.5) * 3;
-        this.size = Math.random() * 4 + 2;
-
-        // good or bad particle
-        this.type = Math.random() < 0.8 ? "good" : "bad";
-
-        this.color = this.type === "good"
-            ? `hsl(${Math.random()*360}, 100%, 60%)`
-            : "red";
+    constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 4;
+        this.vy = (Math.random() - 0.5) * 4;
+        this.life = 60;
+        this.size = Math.random() * 3 + 1;
+        this.color = `hsl(${Math.random()*360}, 100%, 60%)`;
     }
 
     update() {
         this.x += this.vx;
         this.y += this.vy;
-
-        if (this.x < 0 || this.x > canvas.width) this.vx *= -1;
-        if (this.y < 0 || this.y > canvas.height) this.vy *= -1;
-
-        // mouse interaction
-        let dx = this.x - mouse.x;
-        let dy = this.y - mouse.y;
-        let dist = Math.sqrt(dx*dx + dy*dy);
-
-        if (dist < 50 && gameRunning) {
-            if (this.type === "good") score += 1;
-            else score -= 2;
-
-            this.respawn();
-        }
-    }
-
-    respawn() {
-        this.x = Math.random() * canvas.width;
-        this.y = Math.random() * canvas.height;
-        this.vx = (Math.random() - 0.5) * 3;
-        this.vy = (Math.random() - 0.5) * 3;
-        this.type = Math.random() < 0.8 ? "good" : "bad";
-        this.color = this.type === "good"
-            ? `hsl(${Math.random()*360}, 100%, 60%)`
-            : "red";
+        this.life--;
     }
 
     draw() {
@@ -126,53 +131,69 @@ class Particle {
     }
 }
 
-// create particles
-for (let i = 0; i < 40; i++) {
-    particles.push(new Particle());
+let particles = [];
+
+function spawnParticles(x, y) {
+    for (let i = 0; i < 12; i++) {
+        particles.push(new Particle(x, y));
+    }
 }
 
-function updateUI() {
-    document.getElementById("score").innerText = `Score: ${score} | Time: ${timeLeft}`;
-}
+// BUY SYSTEM
+function buyEmitter(amount) {
+    let cost = amount === 1 ? 10 : 45;
 
-// timer
-setInterval(() => {
-    if (gameRunning) {
-        timeLeft--;
-        if (timeLeft <= 0) {
-            gameRunning = false;
+    if (money >= cost) {
+        money -= cost;
+
+        for (let i = 0; i < amount; i++) {
+            let x = Math.random() * canvas.width;
+            let y = Math.random() * canvas.height;
+            emitters.push(new Emitter(x, y));
         }
     }
-}, 1000);
+}
 
-function restartGame() {
-    score = 0;
-    timeLeft = 60;
-    gameRunning = true;
+function buyMultiplier() {
+    if (money >= 25) {
+        money -= 25;
+        particleValue += 1;
+    }
+}
+
+// click to place emitters
+canvas.addEventListener("click", (e) => {
+    emitters.push(new Emitter(e.clientX, e.clientY));
+});
+
+function updateUI() {
+    document.getElementById("money").innerText =
+        `Money: $${Math.floor(money)} | Value: $${particleValue}`;
 }
 
 function animate() {
     ctx.fillStyle = "rgba(2, 6, 23, 0.25)";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    particles.forEach(p => {
-        if (gameRunning) p.update();
+    // update emitters
+    emitters.forEach(e => {
+        e.update();
+        e.draw();
+    });
+
+    // update particles
+    particles.forEach((p, i) => {
+        p.update();
         p.draw();
+        if (p.life <= 0) particles.splice(i, 1);
     });
 
     updateUI();
-
-    if (!gameRunning) {
-        ctx.fillStyle = "white";
-        ctx.font = "40px Arial";
-        ctx.textAlign = "center";
-        ctx.fillText("Game Over! Refresh or Restart", canvas.width/2, canvas.height/2);
-    }
-
     requestAnimationFrame(animate);
 }
 
 animate();
 </script>
+
 </body>
 </html>
